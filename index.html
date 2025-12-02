@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nexus Tracker</title>
+    
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入 Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- 配置 Tailwind -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: [
+                            '-apple-system', 
+                            'BlinkMacSystemFont', 
+                            '"SF Pro Text"', 
+                            '"Helvetica Neue"', 
+                            'Helvetica', 
+                            'Arial', 
+                            'sans-serif'
+                        ],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+                    },
+                    animation: {
+                        'slide-in': 'slideIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards',
+                        'fade-in': 'fadeIn 0.2s ease-out forwards',
+                        'glow': 'glowPulse 3s infinite',
+                    },
+                    keyframes: {
+                        slideIn: {
+                            '0%': { opacity: 0, transform: 'translateY(8px) scale(0.98)' },
+                            '100%': { opacity: 1, transform: 'translateY(0) scale(1)' },
+                        },
+                        fadeIn: {
+                            '0%': { opacity: 0 },
+                            '100%': { opacity: 1 },
+                        },
+                        glowPulse: {
+                            '0%, 100%': { boxShadow: '0 4px 20px -2px rgba(52, 199, 89, 0.3)' },
+                            '50%': { boxShadow: '0 4px 30px -2px rgba(52, 199, 89, 0.6)' },
+                        }
+                    },
+                    colors: {
+                        neon: '#34C759', // iOS Green
+                    },
+                    boxShadow: {
+                        'subtle': '0 4px 20px rgba(0, 0, 0, 0.03), 0 1px 3px rgba(0, 0, 0, 0.02)',
+                        'green-glow': '0 4px 15px rgba(52, 199, 89, 0.15)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 修改：允许 body 自然滚动，移除 hidden */
+        html, body {
+            min-height: 100%;
+            width: 100%;
+            overflow-x: hidden; /* 仅禁止横向滚动 */
+            -webkit-tap-highlight-color: transparent;
+            font-size: 14px;
+        }
+        
+        #root {
+            min-height: 100vh;
+            width: 100%;
+        }
+
+        /* 隐藏滚动条但允许滚动 */
+        ::-webkit-scrollbar { width: 0px; height: 0px; }
+        
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom, 20px); }
+        .pt-safe-top { padding-top: max(env(safe-area-inset-top), 20px); }
+        
+        .transition-height {
+            transition-property: grid-template-rows;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 300ms;
+        }
+        .grid-rows-0 { grid-template-rows: 0fr; }
+        .grid-rows-1 { grid-template-rows: 1fr; }
+
+        .active-scale:active {
+            transform: scale(0.98);
+            transition: transform 0.1s ease-out;
+        }
+        
+        /* Tabs Glass Style */
+        .tabs-glass-container {
+            background: rgba(255, 255, 255, 0.5);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(0, 0, 0, 0.05);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+        }
+
+        .tab-glass-active {
+            background: rgba(52, 199, 89, 0.12);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(52, 199, 89, 0.2);
+            box-shadow: 0 4px 12px rgba(52, 199, 89, 0.15);
+        }
+
+        .card-glass-light {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.8);
+            box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.04), 0 2px 6px -1px rgba(0, 0, 0, 0.02);
+        }
+        
+        .dark .card-glass-dark {
+            background: rgba(28, 28, 30, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+    </style>
+</head>
+<body class="bg-[#FAFAFA] text-[#1C1C1E] transition-colors duration-500">
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useMemo, useRef } from 'https://esm.sh/react@18.2.0';
+        import ReactDOM from 'https://esm.sh/react-dom@18.2.0/client';
+        import { 
+            CheckCircle, BookOpen, Dumbbell, Star, Droplet, Baby, 
+            ChevronLeft, ChevronRight, Activity, Zap, Moon, Sun, Languages,
+            Trash2, Check, ChevronDown
+        } from 'https://esm.sh/lucide-react@0.263.1';
+
+        const STORAGE_KEY = 'daily_tracker_v13_scroll_detailed';
+
+        const TRANSLATIONS = {
+            en: {
+                title: "Daily Tracker",
+                tabs: { learning: "Intellect", fitness: "Physique", life: "Lifestyle" },
+                learning: {
+                    title: "Intellect",
+                    subtitle: "Daily Acquisition",
+                    listening: "Listening",
+                    listeningSub: "Comprehension",
+                    reading: "Reading",
+                    readingSub: "Analysis",
+                    speaking: "Speaking",
+                    speakingSub: "Vocal Practice"
+                },
+                fitness: {
+                    title: "Physique",
+                    subtitle: "Activation",
+                    shoulder: "Shoulder",
+                    chest: "Chest",
+                    back: "Back",
+                    legs: "Legs"
+                },
+                life: {
+                    title: "Lifestyle",
+                    subtitle: "Maintenance",
+                    chores: "Daily Chores",
+                    outdoor: "Outdoor Activity",
+                    hydration: "Hydration",
+                    family: "Family Log",
+                    familyPlaceholder: "Record moments...",
+                    clear: "Clear",
+                    confirm: "Done"
+                },
+                report: {
+                    title: "Monthly Summary",
+                    waiting: "No activity recorded.",
+                    logStream: "Activity Log",
+                    cups: "Cups",
+                    times: "Times"
+                }
+            },
+            zh: {
+                title: "日常追踪",
+                tabs: { learning: "学习", fitness: "健身", life: "生活" },
+                learning: {
+                    title: "智力提升",
+                    subtitle: "每日积累",
+                    listening: "英语听力",
+                    listeningSub: "听力理解",
+                    reading: "英语阅读",
+                    readingSub: "文献分析",
+                    speaking: "英语口语",
+                    speakingSub: "口语表达"
+                },
+                fitness: {
+                    title: "体能训练",
+                    subtitle: "肌群激活",
+                    shoulder: "肩部",
+                    chest: "胸部",
+                    back: "背部",
+                    legs: "腿部"
+                },
+                life: {
+                    title: "生活记录",
+                    subtitle: "日常维护",
+                    chores: "家务琐事",
+                    outdoor: "户外活动",
+                    hydration: "水分摄入",
+                    family: "家庭记录",
+                    familyPlaceholder: "记录美好时刻...",
+                    clear: "清除",
+                    confirm: "确认"
+                },
+                report: {
+                    title: "月度汇总",
+                    waiting: "今日暂无记录",
+                    logStream: "今日日志",
+                    cups: "杯",
+                    times: "次"
+                }
+            }
+        };
+
+        const THEMES = {
+            light: {
+                mode: 'light',
+                bg: 'bg-[#FAFAFA]', 
+                textMain: 'text-[#000000]',
+                textSecond: 'text-[#8E8E93]',
+                cardBg: 'card-glass-light', 
+                border: 'border-[#E5E5EA]',
+                accent: 'text-[#34C759]',
+                accentBg: 'bg-[#34C759]',
+                calendarSelected: 'bg-[#34C759] text-white font-semibold shadow-green-glow',
+                calendarToday: 'text-[#34C759] font-semibold',
+                buttonActive: 'bg-[#34C759]/10 text-[#34C759] border-[#34C759]/20',
+                buttonInactive: 'bg-white text-[#8E8E93] border-[#E5E5EA] shadow-sm',
+                inputBg: 'bg-[#F2F2F7]',
+                divider: 'border-b border-[#E5E5EA]',
+                btnPrimary: 'bg-[#34C759] text-white shadow-green-glow',
+                headerBg: 'bg-white/80 backdrop-blur-md shadow-sm',
+            },
+            dark: {
+                mode: 'dark',
+                bg: 'bg-[#000000]',
+                textMain: 'text-[#FFFFFF]',
+                textSecond: 'text-[#8E8E93]',
+                cardBg: 'card-glass-dark', 
+                border: 'border-[#38383A]',
+                accent: 'text-[#30D158]',
+                accentBg: 'bg-[#30D158]',
+                calendarSelected: 'bg-[#30D158] text-black font-semibold',
+                calendarToday: 'text-[#30D158] font-semibold',
+                buttonActive: 'bg-[#30D158]/20 text-[#30D158] border-[#30D158]/30',
+                buttonInactive: 'bg-[#2C2C2E] text-[#8E8E93] border-[#38383A]',
+                inputBg: 'bg-[#2C2C2E]',
+                divider: 'border-b border-[#545458]/50',
+                btnPrimary: 'bg-[#30D158] text-black',
+                headerBg: 'bg-[#1C1C1E]/80 backdrop-blur-md',
+            }
+        };
+
+        const INITIAL_DATA_TEMPLATE = {
+            learning: { listening: false, reading: false, speaking: false },
+            fitness: { shoulder: false, chest: false, back: false, legs: false },
+            life: { chores: false, outdoor: false, water: 0, parenting: '' }
+        };
+
+        const formatDateKey = (date) => date.toISOString().split('T')[0];
+        const getDaysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
+        const getFirstDayOfMonth = (year, month) => new Date(year, month, 1).getDay();
+
+        function App() {
+            const [allData, setAllData] = useState(() => {
+                const saved = localStorage.getItem('daily_tracker_data_v8');
+                return saved ? JSON.parse(saved) : {};
+            });
+
+            const [settings, setSettings] = useState(() => {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                return saved ? JSON.parse(saved) : { theme: 'light', lang: 'zh' };
+            });
+
+            const [selectedDate, setSelectedDate] = useState(new Date());
+            const [viewDate, setViewDate] = useState(new Date());
+            const [activeTab, setActiveTab] = useState('learning');
+
+            const theme = THEMES[settings.theme];
+            const t = TRANSLATIONS[settings.lang];
+            const dateKey = formatDateKey(selectedDate);
+            const currentEntry = allData[dateKey] || INITIAL_DATA_TEMPLATE;
+
+            useEffect(() => {
+                localStorage.setItem('daily_tracker_data_v8', JSON.stringify(allData));
+            }, [allData]);
+
+            useEffect(() => {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+                document.body.className = `${theme.bg} ${theme.textMain} transition-colors duration-300 min-h-screen antialiased`;
+            }, [settings, theme]);
+
+            const toggleTheme = () => setSettings(s => ({ ...s, theme: s.theme === 'dark' ? 'light' : 'dark' }));
+            const toggleLang = () => setSettings(s => ({ ...s, lang: s.lang === 'zh' ? 'en' : 'zh' }));
+
+            const updateEntry = (section, field, value) => {
+                setAllData(prev => ({
+                    ...prev,
+                    [dateKey]: {
+                        ...prev[dateKey] || INITIAL_DATA_TEMPLATE,
+                        [section]: {
+                            ...(prev[dateKey]?.[section] || INITIAL_DATA_TEMPLATE[section]),
+                            [field]: value
+                        }
+                    }
+                }));
+            };
+
+            const hasDataForDate = (dKey) => {
+                const entry = allData[dKey];
+                if (!entry) return false;
+                return Object.values(entry.learning).some(v => v) || 
+                       Object.values(entry.fitness).some(v => v) || 
+                       entry.life.chores || entry.life.outdoor || entry.life.water > 0 || entry.life.parenting.length > 0;
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col relative font-sans w-full max-w-md mx-auto">
+                    
+                    {/* Header & Calendar */}
+                    <div className={`relative z-20 flex-none pb-4 ${theme.cardBg} pt-safe-top transition-colors duration-300 rounded-b-[24px] shadow-sm border-b ${theme.border}`}>
+                        <header className="px-5 py-3 flex items-center justify-between">
+                            <h1 className={`text-xl font-bold tracking-tight ${theme.textMain}`}>
+                                {t.title}
+                            </h1>
+                            <div className="flex items-center gap-3">
+                                <button onClick={toggleLang} className={`p-2 rounded-full active-scale transition-transform ${theme.bg} shadow-sm border ${theme.border}`}>
+                                    <Languages className={`w-5 h-5 ${theme.textSecond}`} strokeWidth={2} />
+                                </button>
+                                <button onClick={toggleTheme} className={`p-2 rounded-full active-scale transition-transform ${theme.bg} shadow-sm border ${theme.border}`}>
+                                    {settings.theme === 'dark' ? <Moon className="w-5 h-5 text-yellow-400" fill="currentColor" /> : <Sun className="w-5 h-5 text-orange-400" fill="currentColor" />}
+                                </button>
+                            </div>
+                        </header>
+                        
+                        <div className="px-3 w-full mt-1">
+                           <Calendar viewDate={viewDate} setViewDate={setViewDate} selectedDate={selectedDate} onSelectDate={setSelectedDate} hasDataForDate={hasDataForDate} theme={theme} />
+                        </div>
+                    </div>
+
+                    {/* Main Content */}
+                    <main className="flex-1 relative z-10 px-5 pb-safe w-full">
+                        
+                        {/* Tabs - Glass Style */}
+                        <div className="mt-6">
+                            <Tabs activeTab={activeTab} setActiveTab={setActiveTab} theme={theme} t={t} />
+                        </div>
+
+                        {/* Modules Area - 移除固定 min-h */}
+                        <div className="mt-6 relative">
+                            
+                            {/* Learning Module */}
+                            {activeTab === 'learning' && (
+                                <div key="learning" className="animate-slide-in space-y-4">
+                                    <div className={`rounded-2xl ${theme.cardBg} p-1 overflow-hidden transition-all duration-300`}>
+                                        <CheckboxItem last label={t.learning.listening} subLabel={t.learning.listeningSub} checked={currentEntry.learning.listening} onChange={(c) => updateEntry('learning', 'listening', c)} theme={theme} border />
+                                        <CheckboxItem last label={t.learning.reading} subLabel={t.learning.readingSub} checked={currentEntry.learning.reading} onChange={(c) => updateEntry('learning', 'reading', c)} theme={theme} border />
+                                        <CheckboxItem label={t.learning.speaking} subLabel={t.learning.speakingSub} checked={currentEntry.learning.speaking} onChange={(c) => updateEntry('learning', 'speaking', c)} theme={theme} />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Fitness Module */}
+                            {activeTab === 'fitness' && (
+                                <div key="fitness" className="animate-slide-in space-y-4">
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <FitnessButton 
+                                            label={t.fitness.shoulder} 
+                                            active={currentEntry.fitness.shoulder} 
+                                            onClick={() => updateEntry('fitness', 'shoulder', !currentEntry.fitness.shoulder)}
+                                            theme={theme}
+                                        />
+                                        <FitnessButton 
+                                            label={t.fitness.chest} 
+                                            active={currentEntry.fitness.chest} 
+                                            onClick={() => updateEntry('fitness', 'chest', !currentEntry.fitness.chest)}
+                                            theme={theme}
+                                        />
+                                        <FitnessButton 
+                                            label={t.fitness.back} 
+                                            active={currentEntry.fitness.back} 
+                                            onClick={() => updateEntry('fitness', 'back', !currentEntry.fitness.back)}
+                                            theme={theme}
+                                        />
+                                        <FitnessButton 
+                                            label={t.fitness.legs} 
+                                            active={currentEntry.fitness.legs} 
+                                            onClick={() => updateEntry('fitness', 'legs', !currentEntry.fitness.legs)}
+                                            theme={theme}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Lifestyle Module */}
+                            {activeTab === 'life' && (
+                                <div key="life" className="animate-slide-in space-y-4">
+                                    {/* Chores */}
+                                    <div className={`rounded-2xl ${theme.cardBg} px-5 py-4 flex items-center justify-between active-scale transition-all`}>
+                                        <span className={`text-base font-medium ${theme.textMain}`}>{t.life.chores}</span>
+                                        <Switch checked={currentEntry.life.chores} onChange={(v) => updateEntry('life', 'chores', v)} theme={theme} />
+                                    </div>
+
+                                    {/* Outdoor Activity */}
+                                    <div className={`rounded-2xl ${theme.cardBg} px-5 py-4 flex items-center justify-between active-scale transition-all`}>
+                                        <span className={`text-base font-medium ${theme.textMain}`}>{t.life.outdoor}</span>
+                                        <Switch checked={currentEntry.life.outdoor} onChange={(v) => updateEntry('life', 'outdoor', v)} theme={theme} />
+                                    </div>
+
+                                    {/* Water */}
+                                    <div className={`rounded-2xl ${theme.cardBg} px-5 py-4 flex items-center justify-between active-scale transition-all`}>
+                                        <div className="flex items-center gap-2">
+                                            <div className="p-1.5 rounded-full bg-green-100 dark:bg-green-900/30">
+                                                <Droplet className="w-5 h-5 text-green-500" strokeWidth={2.5} fill="currentColor" />
+                                            </div>
+                                            <span className={`text-base font-medium ${theme.textMain}`}>{t.life.hydration}</span>
+                                        </div>
+                                        <div className="flex items-center gap-4">
+                                            <button 
+                                                onClick={() => updateEntry('life', 'water', Math.max(0, currentEntry.life.water - 1))}
+                                                className={`w-9 h-9 rounded-full border ${theme.border} ${theme.textSecond} flex items-center justify-center active:bg-gray-100 dark:active:bg-gray-800 transition-colors shadow-sm bg-white`}
+                                            >-</button>
+                                            <span className={`text-xl font-mono font-medium ${theme.textMain} w-8 text-center`}>{currentEntry.life.water}</span>
+                                            <button 
+                                                onClick={() => updateEntry('life', 'water', currentEntry.life.water + 1)}
+                                                className={`w-9 h-9 rounded-full ${theme.btnPrimary} text-white flex items-center justify-center shadow-md active:opacity-90 transition-opacity`}
+                                            >+</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Date & Log Summary (Collapsible) */}
+                        <div className="pt-4">
+                            <DailyDetailSummary date={selectedDate} data={currentEntry} theme={theme} t={t} />
+                        </div>
+
+                        {/* Collapsible Report - Detailed Stats */}
+                        <div className="pt-4 pb-20">
+                            <MonthlyReport allData={allData} viewDate={viewDate} theme={theme} t={t} />
+                        </div>
+                    </main>
+                </div>
+            );
+        }
+
+        // --- Components ---
+
+        function Tabs({ activeTab, setActiveTab, theme, t }) {
+            const tabs = [
+                { id: 'learning', label: t.tabs.learning, icon: BookOpen },
+                { id: 'fitness', label: t.tabs.fitness, icon: Dumbbell },
+                { id: 'life', label: t.tabs.life, icon: Star },
+            ];
+
+            return (
+                <div className="tabs-glass-container p-1 rounded-[16px] flex relative mt-2 transition-all duration-300">
+                    <div 
+                        className="absolute top-1 bottom-1 rounded-[12px] tab-glass-active transition-transform duration-300 ease-out"
+                        style={{ 
+                            left: '0.25rem', 
+                            width: 'calc((100% - 0.5rem) / 3)',
+                            transform: `translateX(${tabs.findIndex(t => t.id === activeTab) * 100}%)` 
+                        }}
+                    />
+                    
+                    {tabs.map((tab) => (
+                        <button
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id)}
+                            className={`
+                                flex-1 py-2.5 text-[15px] font-bold tracking-wide rounded-[12px] transition-colors duration-200 z-10 flex items-center justify-center gap-2
+                                ${activeTab === tab.id ? 'text-[#34C759] drop-shadow-sm' : 'text-[#8E8E93] hover:text-[#1C1C1E]'}
+                            `}
+                        >
+                            <tab.icon className={`w-5 h-5 ${activeTab === tab.id ? 'scale-110' : ''} transition-transform`} strokeWidth={3} />
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
+            );
+        }
+
+        function CheckboxItem({ label, subLabel, checked, onChange, theme, border }) {
+            return (
+                <div 
+                    onClick={() => onChange(!checked)}
+                    className={`
+                        flex items-center justify-between p-4 cursor-pointer active:bg-gray-50 dark:active:bg-white/5 transition-colors
+                        ${border ? theme.divider : ''}
+                    `}
+                >
+                    <div className="flex flex-col gap-0.5">
+                        <span className={`text-[15px] font-medium ${theme.textMain}`}>{label}</span>
+                        {subLabel && <span className={`text-xs ${theme.textSecond}`}>{subLabel}</span>}
+                    </div>
+                    <div className={`
+                        w-6 h-6 rounded-full flex items-center justify-center transition-all duration-200
+                        ${checked ? theme.btnPrimary : `border-2 ${theme.border}`}
+                    `}>
+                        {checked && <CheckCircle className="w-4 h-4 text-white" strokeWidth={3} />}
+                    </div>
+                </div>
+            );
+        }
+
+        function Switch({ checked, onChange, theme }) {
+            return (
+                <button 
+                    onClick={() => onChange(!checked)} 
+                    className={`w-12 h-7 rounded-full p-1 transition-colors duration-300 ${checked ? 'bg-[#34C759]' : 'bg-[#E9E9EA] dark:bg-[#39393D]'}`}
+                >
+                    <div className={`w-5 h-5 bg-white rounded-full shadow-sm transform transition-transform duration-300 ${checked ? 'translate-x-5' : 'translate-x-0'}`} />
+                </button>
+            );
+        }
+
+        function FitnessButton({ label, active, onClick, theme }) {
+            return (
+                <button
+                    onClick={onClick}
+                    className={`
+                        h-20 rounded-2xl flex flex-col items-center justify-center gap-1 border transition-all duration-200 active-scale
+                        ${active ? theme.buttonActive : theme.buttonInactive}
+                        ${active ? 'shadow-green-glow' : 'shadow-sm'}
+                    `}
+                >
+                    <span className={`text-lg font-bold ${active ? theme.textMain : theme.textSecond}`}>{label}</span>
+                </button>
+            );
+        }
+
+        function ConfirmButton({ text, theme }) {
+            const [saved, setSaved] = useState(false);
+            const handleClick = () => {
+                setSaved(true);
+                setTimeout(() => setSaved(false), 1500);
+            };
+            return (
+                <button 
+                    onClick={handleClick}
+                    className={`px-6 py-2 rounded-lg text-sm font-medium shadow-sm active-scale transition-all ${theme.btnPrimary}`}
+                >
+                    {saved ? <Check className="w-4 h-4 mx-auto" /> : text}
+                </button>
+            );
+        }
+
+        function DailyDetailSummary({ date, data, theme, t }) {
+            const [expanded, setExpanded] = useState(false); 
+            const items = [];
+            // Order: Family log text first if exists, then other tags
+            if (data.life.parenting.trim()) items.push({ text: data.life.parenting, type: 'text' }); 
+
+            if (data.learning.listening) items.push({ text: t.learning.listening, type: 'tag' });
+            if (data.learning.reading) items.push({ text: t.learning.reading, type: 'tag' });
+            if (data.learning.speaking) items.push({ text: t.learning.speaking, type: 'tag' });
+            
+            if (data.fitness.shoulder) items.push({ text: t.fitness.shoulder, type: 'tag' });
+            if (data.fitness.chest) items.push({ text: t.fitness.chest, type: 'tag' });
+            if (data.fitness.back) items.push({ text: t.fitness.back, type: 'tag' });
+            if (data.fitness.legs) items.push({ text: t.fitness.legs, type: 'tag' });
+            
+            if (data.life.chores) items.push({ text: t.life.chores, type: 'tag' });
+            if (data.life.outdoor) items.push({ text: t.life.outdoor, type: 'tag' });
+            if (data.life.water > 0) items.push({ text: `${data.life.water} ${t.report.cups}`, type: 'tag' });
+
+            return (
+                <div className="mx-1">
+                    <div 
+                        onClick={() => setExpanded(!expanded)}
+                        className={`
+                            ${theme.cardBg}
+                            flex items-center justify-between p-3.5 rounded-[12px] 
+                            active-scale transition-all cursor-pointer mb-2
+                        `}
+                    >
+                        <div className="flex items-center gap-3">
+                            <Zap className="w-5 h-5 text-[#34C759]" strokeWidth={2.5} />
+                            <h2 className="text-[17px] font-bold text-[#1C1C1E] dark:text-white tracking-wide">
+                                {t.report.logStream}
+                            </h2>
+                        </div>
+                        <ChevronDown 
+                            className={`w-5 h-5 text-[#8E8E93] transition-transform duration-300 ${expanded ? 'rotate-180' : ''}`} 
+                        />
+                    </div>
+
+                    <div className={`grid transition-height duration-300 ease-out ${expanded ? 'grid-rows-1' : 'grid-rows-0'}`}>
+                        <div className="overflow-hidden px-1"> 
+                            <div className={`p-4 rounded-2xl ${theme.cardBg} transition-all mt-1`}>
+                                {items.length === 0 ? (
+                                    <div className="flex items-center justify-center min-h-[40px]">
+                                        <span className={`text-sm ${theme.textSecond}`}>{t.report.waiting}</span>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-wrap gap-2">
+                                        {items.map((item, idx) => (
+                                            <span 
+                                                key={idx} 
+                                                className={`
+                                                    text-sm px-3 py-1.5 rounded-lg border
+                                                    ${item.type === 'text' 
+                                                        ? `w-full bg-green-50 dark:bg-green-900/20 border-green-100 dark:border-green-900/30 ${theme.textMain} font-medium` 
+                                                        : `${theme.bg} ${theme.border} ${theme.textMain}`}
+                                                `}
+                                            >
+                                                {item.text}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        function Calendar({ viewDate, setViewDate, selectedDate, onSelectDate, hasDataForDate, theme }) {
+            const year = viewDate.getFullYear();
+            const month = viewDate.getMonth();
+            const daysInMonth = getDaysInMonth(year, month);
+            const firstDay = getFirstDayOfMonth(year, month);
+            const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+            const blanks = Array.from({ length: firstDay }, (_, i) => i);
+
+            return (
+                <div>
+                    <div className="flex items-center justify-between mb-4 px-2">
+                        <button onClick={() => setViewDate(new Date(year, month - 1, 1))} className={`p-1 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 ${theme.textSecond}`}>
+                            <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <span className={`text-base font-semibold ${theme.textMain}`}>
+                            {viewDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                        </span>
+                        <button onClick={() => setViewDate(new Date(year, month + 1, 1))} className={`p-1 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 ${theme.textSecond}`}>
+                            <ChevronRight className="w-5 h-5" />
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-y-3 mb-2">
+                        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                            <div key={i} className={`text-center text-xs font-medium ${theme.textSecond}`}>{d}</div>
+                        ))}
+                        
+                        {blanks.map((_, i) => <div key={`blank-${i}`} />)}
+                        
+                        {days.map(d => {
+                            const currentDate = new Date(year, month, d);
+                            const dateStr = formatDateKey(currentDate);
+                            const isSelected = dateStr === formatDateKey(selectedDate);
+                            const hasData = hasDataForDate(dateStr);
+                            const isToday = dateStr === formatDateKey(new Date());
+
+                            return (
+                                <div key={d} className="flex justify-center">
+                                    <button
+                                        onClick={() => onSelectDate(currentDate)}
+                                        className={`
+                                            w-9 h-9 rounded-full flex items-center justify-center text-sm transition-all duration-200
+                                            ${isSelected 
+                                                ? theme.calendarSelected 
+                                                : isToday 
+                                                    ? theme.calendarToday 
+                                                    : theme.textMain
+                                            }
+                                            ${!isSelected && hasData ? 'relative' : ''}
+                                        `}
+                                    >
+                                        {d}
+                                        {/* Dot Indicator */}
+                                        {!isSelected && hasData && (
+                                            <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-gray-400"></span>
+                                        )}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    {/* Dotted Separator */}
+                    <div className={`mt-2 border-b-2 border-dotted ${theme.border} opacity-50 mx-2`}></div>
+                </div>
+            );
+        }
+
+        function MonthlyReport({ allData, viewDate, theme, t }) {
+            const [expanded, setExpanded] = useState(false);
+
+            const stats = useMemo(() => {
+                const year = viewDate.getFullYear();
+                const month = viewDate.getMonth();
+                const totals = {
+                    listening: 0, reading: 0, speaking: 0,
+                    shoulder: 0, chest: 0, back: 0, legs: 0,
+                    chores: 0, outdoor: 0, water: 0
+                };
+                
+                Object.keys(allData).forEach(key => {
+                    const [dYear, dMonth] = key.split('-').map(Number);
+                    if (dYear === year && (dMonth - 1) === month) {
+                        const entry = allData[key];
+                        // Count detailed items
+                        if (entry.learning.listening) totals.listening++;
+                        if (entry.learning.reading) totals.reading++;
+                        if (entry.learning.speaking) totals.speaking++;
+                        
+                        if (entry.fitness.shoulder) totals.shoulder++;
+                        if (entry.fitness.chest) totals.chest++;
+                        if (entry.fitness.back) totals.back++;
+                        if (entry.fitness.legs) totals.legs++;
+                        
+                        if (entry.life.chores) totals.chores++;
+                        if (entry.life.outdoor) totals.outdoor++;
+                        totals.water += (entry.life.water || 0);
+                    }
+                });
+                return totals;
+            }, [allData, viewDate]);
+
+            // Helper to generate rows
+            const StatRow = ({ label, count, unit }) => (
+                <div className="flex justify-between items-center py-2 border-b border-gray-100 dark:border-white/5 last:border-0">
+                    <span className={`text-sm ${theme.textSecond}`}>{label}</span>
+                    <span className={`text-sm font-semibold ${theme.textMain}`}>{count} {unit}</span>
+                </div>
+            );
+
+            return (
+                <div className={`mx-1`}>
+                    <div 
+                        onClick={() => setExpanded(!expanded)}
+                        className={`
+                            ${theme.cardBg}
+                            flex items-center justify-between p-3.5 rounded-[12px] 
+                            active-scale transition-all cursor-pointer mb-2
+                        `}
+                    >
+                        <div className="flex items-center gap-3">
+                            <Activity className="w-5 h-5 text-[#34C759]" strokeWidth={2.5} />
+                            <h2 className="text-[17px] font-bold text-[#1C1C1E] dark:text-white tracking-wide">
+                                {t.report.title}
+                            </h2>
+                        </div>
+                        <ChevronDown 
+                            className={`w-5 h-5 text-[#8E8E93] transition-transform duration-300 ${expanded ? 'rotate-180' : ''}`} 
+                        />
+                    </div>
+                    
+                    <div className={`grid transition-height duration-300 ease-out ${expanded ? 'grid-rows-1' : 'grid-rows-0'}`}>
+                        <div className="overflow-hidden px-1">
+                            <div className={`p-4 rounded-2xl ${theme.cardBg} mt-1 space-y-1`}>
+                                <StatRow label={t.learning.listening} count={stats.listening} unit={t.report.times} />
+                                <StatRow label={t.learning.reading} count={stats.reading} unit={t.report.times} />
+                                <StatRow label={t.learning.speaking} count={stats.speaking} unit={t.report.times} />
+                                
+                                <div className="h-2"></div>
+                                
+                                <StatRow label={t.fitness.shoulder} count={stats.shoulder} unit={t.report.times} />
+                                <StatRow label={t.fitness.chest} count={stats.chest} unit={t.report.times} />
+                                <StatRow label={t.fitness.back} count={stats.back} unit={t.report.times} />
+                                <StatRow label={t.fitness.legs} count={stats.legs} unit={t.report.times} />
+                                
+                                <div className="h-2"></div>
+                                
+                                <StatRow label={t.life.chores} count={stats.chores} unit={t.report.times} />
+                                <StatRow label={t.life.outdoor} count={stats.outdoor} unit={t.report.times} />
+                                <StatRow label={t.life.hydration} count={stats.water} unit={t.report.cups} />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
